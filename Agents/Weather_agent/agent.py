@@ -37,6 +37,7 @@ Available tool:
 
 Example tool request:
 {"step":"TOOL","content":"Fetching current weather.","tool":"get_weather_info","input":"New York"}
+
 """
 
 
@@ -46,15 +47,14 @@ def main():
         raise RuntimeError("AI_API_KEY is missing. Add it to the .env file.")
 
     client = genai.Client(api_key=api_key)
-    message_history = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": input("> ")},
-    ]
+    user_query = input("How can I help you? >  ")
+    message_history = [f"User: {user_query}"]
 
     while True:
         response = client.interactions.create(
             model="gemini-3.8-flash",
-            input=message_history,
+            system_instruction=SYSTEM_PROMPT,
+            input="\n\n".join(message_history),
         )
 
         raw_result = response.output_text
@@ -67,16 +67,12 @@ def main():
             raise ValueError(f"The model returned invalid JSON: {raw_result}") from error
 
         if not isinstance(parsed_result, dict):
-            raise ValueError("The model response must be a JSON object.")
+            raise TypeError("The model response must be a JSON object.")
 
         step = parsed_result.get("step")
-        if not isinstance(step, str):
-            raise ValueError("The model response must include a string 'step' field.")
         content = parsed_result.get("content")
-        if not isinstance(content, str):
-            raise ValueError("The model response must include string field 'content'.")
 
-        message_history.append({"role": "assistant", "content": raw_result})
+        message_history.append(f"Assistant: {raw_result}")
 
         if step in {"START", "PLAN"}:
             print(f"Assistant: {content}")
@@ -87,11 +83,12 @@ def main():
             tool_input = parsed_result.get("input")
             if not isinstance(tool_name, str):
                 raise ValueError("The tool request must include string field 'tool'.")
+            if not isinstance(tool_input, str):
+                raise ValueError("The tool request must include string field 'input'.")
             tool = available_tools.get(tool_name)
             if tool is None:
                 raise ValueError(f"The model requested an unknown tool: {tool_name!r}")
-            if not isinstance(tool_input, str):
-                raise ValueError("The tool request must include string field 'input'.")
+        
 
             tool_response = tool(tool_input)
             print(f"Assistant: Calling {tool_name} for {tool_input}: {tool_response}")
@@ -102,7 +99,7 @@ def main():
                 "output": tool_response,
             }
             message_history.append(
-                {"role": "developer", "content": json.dumps(observation)}
+                f"Tool observation: {json.dumps(observation)}"
             )
             continue
 
